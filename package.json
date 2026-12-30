@@ -1,0 +1,16 @@
+{
+  "name": "publicity-engine",
+  "version": "1.0.0",
+  "description": "Weekly automation that audits GitHub repos for publicity-readiness and drafts ready-to-post content (LinkedIn, X, Dev.to) from real repo data",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "audit": "node src/cli.mjs audit",
+    "generate": "node src/cli.mjs generate",
+    "digest": "node src/cli.mjs digest"
+  }
+}

@@ -1,0 +1,106 @@
+name: Publicity
+
+# Runs weekly (and on demand). The audit job also runs on push so
+# AUDIT.md stays current. Content the bot commits lives under
+# content/ and AUDIT.md/audit.json — those paths are ignored by the
+# push trigger, so the bot cannot loop itself.
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "content/**"
+      - "AUDIT.md"
+      - "audit.json"
+  schedule:
+    # Mondays 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: publicity
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Publicity audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Run tests
+        run: npm test
+
+      - name: Audit every repo
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node src/cli.mjs audit --owner Harshit-3114 --md AUDIT.md --json audit.json
+
+      - name: Commit the fresh audit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AUDIT.md audit.json
+          if git diff --cached --quiet; then
+            echo "Audit unchanged."
+          else
+            git commit -m "audit: refresh publicity scores"
+            git push
+          fi
+
+  spotlight:
+    name: Weekly content pack
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Generate this week's drafts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node src/cli.mjs generate --owner Harshit-3114 --top 3
+
+      - name: Commit the pack
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add content
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "content: weekly publicity pack drafts"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # One ping per pack, on an existing open issue, so the inbox
+      # stays quiet instead of filling with bot noise.
+      - name: Ping on the weekly-pack issue
+        if: steps.commit.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          WEEK=$(date -u +%G-W%V)
+          BODY="This week's publicity pack is ready under \`content/${WEEK}/\` — LinkedIn, X and Dev.to drafts for the three most recently active repos. Review, personalise, post."
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --search "Weekly publicity pack in:title" --state open --json number,title --jq '[.[] | select(.title | test("Weekly publicity pack"))][0].number // empty')
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Weekly publicity pack" --body "$BODY"
+          fi
